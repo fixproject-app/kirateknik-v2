@@ -707,14 +707,29 @@ function renderAsetStok() {
       <td class="text-center">${p.qty}</td>
       <td class="text-end">${formatRupiah(p.harga)}</td>
       <td class="text-end">${formatRupiah(p.qty * Number(p.harga))}</td>
+      <td class="text-center">
+        <div class="form-check form-switch d-inline-block m-0" title="${p.qty > 0 ? 'Tampil di Katalog online' : 'Stok habis: tidak akan tampil di katalog'}">
+          <input class="form-check-input" type="checkbox" role="switch" data-katalog-part="${p.id}" ${p.tampil_katalog ? 'checked' : ''} />
+        </div>
+        ${p.tampil_katalog ? `<div class="small ${p.qty > 0 ? 'text-success' : 'text-warning'}">${p.qty > 0 ? 'Tampil' : 'Stok habis'}</div>` : ''}
+      </td>
       <td class="text-end text-nowrap">
         <button class="btn btn-outline-secondary btn-sm" data-edit-part="${p.id}"><i class="bi bi-pencil"></i></button>
         <button class="btn btn-outline-danger btn-sm" data-hapus-part="${p.id}"><i class="bi bi-trash"></i></button>
       </td>
-    </tr>`).join('') || '<tr><td colspan="6" class="text-muted">Belum ada part. Tambahkan lewat tab Part Masuk.</td></tr>';
+    </tr>`).join('') || '<tr><td colspan="7" class="text-muted">Belum ada part. Tambahkan lewat tab Part Masuk.</td></tr>';
   document.getElementById('asset-grand-total').textContent = formatRupiah(cachedAsset.reduce((s, p) => s + p.qty * Number(p.harga), 0));
 
   document.querySelectorAll('[data-edit-part]').forEach(btn => btn.addEventListener('click', () => bukaEditPart(btn.dataset.editPart)));
+  document.querySelectorAll('[data-katalog-part]').forEach(cb => cb.addEventListener('change', async () => {
+    const p = cachedAsset.find(x => x.id === cb.dataset.katalogPart);
+    const r = await callSupabase(sb.from('asset_part').update({ tampil_katalog: cb.checked }).eq('id', p.id),
+      cb.checked ? 'Part ditampilkan di katalog.' : 'Part disembunyikan dari katalog.');
+    if (!r.success) { cb.checked = !cb.checked; return; }
+    p.tampil_katalog = cb.checked;
+    katSudahMuat = false; // katalog dimuat ulang saat dibuka berikutnya
+    renderAsetStok();
+  }));
 
   document.querySelectorAll('[data-hapus-part]').forEach(btn => btn.addEventListener('click', async () => {
     const p = cachedAsset.find(x => x.id === btn.dataset.hapusPart);
@@ -732,6 +747,8 @@ function bukaEditPart(id) {
   document.getElementById('ep-nama').value = p.nama_part;
   document.getElementById('ep-qty').value = p.qty;
   document.getElementById('ep-harga').value = Number(p.harga);
+  document.getElementById('ep-deskripsi').value = p.deskripsi || '';
+  document.getElementById('ep-katalog').checked = Boolean(p.tampil_katalog);
   uploaderPart.setItems(p.foto_url ? [{ url: p.foto_url, preview: p.foto_url }] : []);
   bootstrap.Modal.getOrCreateInstance(document.getElementById('modal-edit-part')).show();
 }
@@ -745,7 +762,9 @@ document.getElementById('btn-simpan-edit-part').addEventListener('click', async 
   if (!nama) { showToast('Nama part tidak boleh kosong.', 'error'); return; }
   if (!(qty >= 0)) { showToast('Qty tidak valid.', 'error'); return; }
 
-  const perubahan = { nama_part: nama, qty, harga };
+  const perubahan = { nama_part: nama, qty, harga,
+    deskripsi: document.getElementById('ep-deskripsi').value.trim() || null,
+    tampil_katalog: document.getElementById('ep-katalog').checked };
   showLoading();
   try {
     const fotoBaru = await simpanFotoPart(lama.id, uploaderPart, lama.foto_url);
