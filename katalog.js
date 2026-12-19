@@ -16,10 +16,11 @@ function bersihkanNomor(n) {
   if (d.startsWith('0')) d = '62' + d.slice(1);
   return d;
 }
-function linkWa(namaMesin) {
+function linkWa(namaMesin, jenis = 'mesin') {
   const nomor = bersihkanNomor(pengaturan.wa_nomor);
   if (!nomor) return '';
-  const pesan = (pengaturan.wa_pesan || 'Halo, saya tertarik dengan mesin: ') + (namaMesin || '');
+  const dasar = pengaturan.wa_pesan || 'Halo, saya tertarik dengan mesin: ';
+  const pesan = (jenis === 'part' ? 'Halo, saya tertarik dengan part: ' : dasar) + (namaMesin || '');
   return `https://wa.me/${nomor}?text=${encodeURIComponent(namaMesin ? pesan : (pengaturan.wa_pesan || 'Halo, saya ingin bertanya tentang mesin.'))}`;
 }
 
@@ -109,11 +110,11 @@ function renderKatalog() {
   if (urut === 'nama') list.sort((a, b) => a.nama_mesin.localeCompare(b.nama_mesin, 'id'));
 
   document.getElementById('kat-info').textContent = katData.length
-    ? `${list.length} mesin ditemukan` : '';
+    ? `${list.length} item ditemukan` : '';
   const grid = document.getElementById('kat-grid');
   grid.innerHTML = list.map(m => {
     const fotos = Array.isArray(m.fotos) ? m.fotos : [];
-    const wa = linkWa(m.nama_mesin);
+    const wa = linkWa(m.nama_mesin, m.jenis);
     return `
       <article class="kat-card" data-id="${m.id}">
         <div class="kat-media">${sliderHtml(fotos, m.nama_mesin)}${badgeHtml(m.badges)}</div>
@@ -127,7 +128,7 @@ function renderKatalog() {
           </div>
         </div>
       </article>`;
-  }).join('') || `<div class="kat-kosong"><i class="bi bi-search"></i><p>${katData.length ? 'Tidak ada mesin yang cocok dengan pencarian.' : 'Belum ada mesin yang tersedia saat ini.'}</p></div>`;
+  }).join('') || `<div class="kat-kosong"><i class="bi bi-search"></i><p>${katData.length ? 'Tidak ada produk yang cocok dengan pencarian.' : 'Belum ada produk yang tersedia saat ini.'}</p></div>`;
 
   grid.querySelectorAll('.kat-media .sl').forEach(el => aktifkanSlider(el, 3000, katTimers));
   grid.querySelectorAll('.kat-detail').forEach(b => b.addEventListener('click', () => bukaDetailKatalog(b.dataset.id)));
@@ -143,7 +144,7 @@ function bukaDetailKatalog(id) {
     <div class="kat-media">${sliderHtml(fotos, m.nama_mesin)}${badgeHtml(m.badges)}</div>
     ${m.kategori ? `<span class="kat-kategori mt-3">${esc(m.kategori)}</span>` : ''}
     <p class="kat-desk-penuh mt-2">${m.deskripsi ? esc(m.deskripsi).replace(/\n/g, '<br>') : 'Belum ada deskripsi.'}</p>`;
-  const wa = linkWa(m.nama_mesin);
+  const wa = linkWa(m.nama_mesin, m.jenis);
   const tombol = document.getElementById('kd-wa');
   tombol.classList.toggle('d-none', !wa);
   if (wa) tombol.href = wa;
@@ -161,12 +162,18 @@ async function tampilkanKatalog() {
   if (katSudahMuat) { hideLoading(); return; }
   katSudahMuat = true;
   try {
-    const [, res] = await Promise.all([
+    const [, res, resPart] = await Promise.all([
       loadPengaturan(),
       sb.from('v_katalog').select('*'),
+      sb.from('v_katalog_part').select('*'),
     ]);
     if (res.error) throw res.error;
-    katData = res.data || [];
+    // Part opsional: jika migrasi-7 belum dijalankan, katalog mesin tetap tampil
+    const part = resPart.error ? [] : (resPart.data || []).map(p => ({
+      id: p.id, nama_mesin: p.nama_part, kategori: 'Part Mesin', deskripsi: p.deskripsi,
+      badges: [], created_at: p.created_at, fotos: p.foto_url ? [p.foto_url] : [], jenis: 'part',
+    }));
+    katData = [...(res.data || []).map(m => ({ ...m, jenis: 'mesin' })), ...part];
   } catch (err) {
     katData = [];
     showToast('Katalog belum bisa dimuat: ' + (err.message || err), 'error');
@@ -174,7 +181,7 @@ async function tampilkanKatalog() {
   }
   hideLoading();
 
-  document.title = namaUsaha() + ' — Katalog Mesin';
+  document.title = namaUsaha() + ' — Katalog';
   document.getElementById('kat-nama').textContent = namaUsaha();
   terapkanLogo(logoEfektif());
   const waTop = linkWa('');
